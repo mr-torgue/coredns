@@ -14,10 +14,13 @@ import (
 	"math/big"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/coredns/coredns/plugin"
 	"github.com/coredns/coredns/plugin/pkg/transport"
+	"github.com/coredns/coredns/request"
 
 	"github.com/miekg/dns"
 	"github.com/quic-go/quic-go"
@@ -1457,5 +1460,204 @@ func TestServerQUICServeQUICDefaultMaxConnections(t *testing.T) {
 			t.Fatal("replacement connection was not served after a connection slot was released")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// startQUICTestServer starts a ServerQUIC serving h and returns it together
+// with a connected QUIC client connection.
+func startQUICTestServer(t *testing.T, h plugin.Handler) (*ServerQUIC, *quic.Conn) {
+	t.Helper()
+
+	config := testConfig("quic", h)
+	config.TLSConfig = mustMakeQUICServerTLSConfig(t)
+
+	server, err := NewServerQUIC(transport.QUIC+"://127.0.0.1:0", []*Config{config})
+	if err != nil {
+		t.Fatalf("NewServerQUIC() failed: %v", err)
+	}
+
+	pc, err := server.ListenPacket()
+	if err != nil {
+		t.Fatalf("ListenPacket() failed: %v", err)
+	}
+
+	serveErrCh := make(chan error, 1)
+	go func() { serveErrCh <- server.ServeQUIC() }()
+
+	t.Cleanup(func() {
+		_ = server.Stop()
+		_ = pc.Close()
+		select {
+		case <-serveErrCh:
+		case <-time.After(2 * time.Second):
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	conn, err := quic.DialAddr(ctx, pc.LocalAddr().String(), mustMakeQUICClientTLSConfig(), &quic.Config{})
+	if err != nil {
+		t.Fatalf("quic.DialAddr() failed: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.CloseWithError(DoQCodeNoError, "") })
+
+	return server, conn
+}
+
+// doqExchange sends one DoQ query on a new stream and returns the unpacked
+// response plus the raw response bytes.
+func doqExchange(t *testing.T, conn *quic.Conn, q *dns.Msg) (*dns.Msg, []byte) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	stream, err := conn.OpenStreamSync(ctx)
+	if err != nil {
+		t.Fatalf("OpenStreamSync() failed: %v", err)
+	}
+	if err := stream.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("SetReadDeadline() failed: %v", err)
+	}
+
+	q.Id = 0 // DoQ requires Message ID 0
+	wire, err := q.Pack()
+	if err != nil {
+		t.Fatalf("dns.Msg.Pack() failed: %v", err)
+	}
+	if _, err := stream.Write(AddPrefix(wire)); err != nil {
+		t.Fatalf("stream.Write() failed: %v", err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatalf("stream.Close() failed: %v", err)
+	}
+
+	respWire, err := readDOQMessage(stream)
+	if err != nil {
+		t.Fatalf("readDOQMessage() failed: %v", err)
+	}
+	resp := new(dns.Msg)
+	if err := resp.Unpack(respWire); err != nil {
+		t.Fatalf("response Unpack() failed: %v", err)
+	}
+	return resp, respWire
+}
+
+// bigAnswerPlugin replies with ~4KB of TXT records: larger than a small EDNS0
+// UDP size (2000) but well below the 65535-byte DoQ maximum.
+type bigAnswerPlugin struct{}
+
+func (bigAnswerPlugin) Name() string { return "biganswer" }
+
+func (bigAnswerPlugin) ServeDNS(_ context.Context, w dns.ResponseWriter, r *dns.Msg) (int, error) {
+	m := new(dns.Msg)
+	m.SetReply(r)
+	txt := strings.Repeat("a", 200)
+	for range 20 {
+		m.Answer = append(m.Answer, &dns.TXT{
+			Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 300},
+			Txt: []string{txt},
+		})
+	}
+	if err := w.WriteMsg(m); err != nil {
+		return dns.RcodeServerFailure, err
+	}
+	return dns.RcodeSuccess, nil
+}
+
+// protoCapturePlugin records the transport that request.Request.Proto reports
+// inside the plugin chain, where the writer is already wrapped in a
+// ScrubWriter.
+type protoCapturePlugin struct {
+	proto atomic.Value
+}
+
+func (p *protoCapturePlugin) Name() string { return "protocapture" }
+
+func (p *protoCapturePlugin) ServeDNS(_ context.Context, w dns.ResponseWriter, r *dns.Msg) (int, error) {
+	state := request.Request{W: w, Req: r}
+	p.proto.Store(state.Proto())
+
+	m := new(dns.Msg)
+	m.SetReply(r)
+	if err := w.WriteMsg(m); err != nil {
+		return dns.RcodeServerFailure, err
+	}
+	return dns.RcodeSuccess, nil
+}
+
+// RFC 9250 section 4.6: the EDNS0 UDP payload size is ignored by DoQ. A DoQ
+// response must advertise the 65535-byte maximum, not echo the query's size.
+func TestServerQUIC_EDNS0ResponseUDPSizeIsMax(t *testing.T) {
+	_, conn := startQUICTestServer(t, echoPlugin{})
+
+	q := new(dns.Msg)
+	q.SetQuestion("example.com.", dns.TypeA)
+	q.SetEdns0(2000, true)
+
+	resp, _ := doqExchange(t, conn, q)
+
+	opt := resp.IsEdns0()
+	if opt == nil {
+		t.Fatal("Expected OPT record in DoQ response")
+	}
+	if got := opt.UDPSize(); got != dns.MaxMsgSize {
+		t.Errorf("DoQ response OPT UDP size = %d, want %d", got, dns.MaxMsgSize)
+	}
+}
+
+// A DoQ response larger than the query's EDNS0 UDP size but smaller than
+// 65535 must be sent in full, without the TC bit.
+func TestServerQUIC_ResponseNotTruncatedToQueryUDPSize(t *testing.T) {
+	_, conn := startQUICTestServer(t, bigAnswerPlugin{})
+
+	q := new(dns.Msg)
+	q.SetQuestion("example.com.", dns.TypeTXT)
+	q.SetEdns0(2000, true)
+
+	resp, wire := doqExchange(t, conn, q)
+
+	if len(wire) <= 2000 {
+		t.Fatalf("test answer should exceed 2000 bytes, got %d", len(wire))
+	}
+	if resp.Truncated {
+		t.Error("DoQ response was truncated (TC set) although it fits in 65535 bytes")
+	}
+	if len(resp.Answer) != 20 {
+		t.Errorf("Expected all 20 answers, got %d", len(resp.Answer))
+	}
+}
+
+// A DoQ query without EDNS0 must get a response without an OPT record, and
+// the response must not be truncated to the 512-byte classic default.
+func TestServerQUIC_NoEDNS0NoOPTAndNoTruncation(t *testing.T) {
+	_, conn := startQUICTestServer(t, bigAnswerPlugin{})
+
+	q := new(dns.Msg)
+	q.SetQuestion("example.com.", dns.TypeTXT) // no EDNS0
+
+	resp, _ := doqExchange(t, conn, q)
+
+	if opt := resp.IsEdns0(); opt != nil {
+		t.Errorf("Expected no OPT record in response to a non-EDNS query, got UDP size %d", opt.UDPSize())
+	}
+	if resp.Truncated || len(resp.Answer) != 20 {
+		t.Errorf("DoQ response without EDNS0 was truncated: TC=%v answers=%d, want the full answer", resp.Truncated, len(resp.Answer))
+	}
+}
+
+// Inside the plugin chain the writer is wrapped (ScrubWriter); Proto() must
+// still detect quic by unwrapping to the DoQWriter.
+func TestServerQUIC_ProtoIsQUICInPluginChain(t *testing.T) {
+	p := &protoCapturePlugin{}
+	_, conn := startQUICTestServer(t, p)
+
+	q := new(dns.Msg)
+	q.SetQuestion("example.com.", dns.TypeA)
+	doqExchange(t, conn, q)
+
+	if got := p.proto.Load(); got != transport.QUIC {
+		t.Errorf("Proto() in plugin chain = %v, want %q", got, transport.QUIC)
 	}
 }

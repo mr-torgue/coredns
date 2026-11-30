@@ -3,6 +3,8 @@ package edns
 import (
 	"testing"
 
+	"github.com/coredns/coredns/plugin/pkg/transport"
+
 	"github.com/miekg/dns"
 )
 
@@ -46,4 +48,27 @@ func ednsMsg() *dns.Msg {
 	o.Hdr.Rrtype = dns.TypeOPT
 	m.Extra = append(m.Extra, o)
 	return m
+}
+
+func TestSize(t *testing.T) {
+	tests := []struct {
+		proto string
+		size  uint16
+		want  uint16
+	}{
+		{"udp", 2000, 2000},
+		{"udp", 0, dns.MinMsgSize},
+		{"udp", 100, dns.MinMsgSize},
+		{"tcp", 2000, dns.MaxMsgSize},
+		{"tcp", 0, dns.MaxMsgSize},
+		// RFC 9250 4.6: the EDNS0 UDP size is ignored by DoQ; the maximum
+		// message size is always 65535, even without an OPT record.
+		{transport.QUIC, 2000, dns.MaxMsgSize},
+		{transport.QUIC, 0, dns.MaxMsgSize},
+	}
+	for _, tc := range tests {
+		if got := Size(tc.proto, tc.size); got != tc.want {
+			t.Errorf("Size(%q, %d) = %d, want %d", tc.proto, tc.size, got, tc.want)
+		}
+	}
 }
