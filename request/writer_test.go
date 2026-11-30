@@ -82,3 +82,25 @@ func TestScrubWriterConnectionStateNilWhenUnsupported(t *testing.T) {
 		t.Errorf("ConnectionState() = %v, want nil when wrapped writer is not a ConnectionStater", got)
 	}
 }
+
+func TestScrubWriterUnwrap(t *testing.T) {
+	inner := &mockResponseWriter{}
+	sw := NewScrubWriter(new(dns.Msg), inner)
+
+	if got := sw.Unwrap(); got != dns.ResponseWriter(inner) {
+		t.Errorf("Unwrap() = %v, want the wrapped writer", got)
+	}
+	if got := unwrapWriter(sw); got != dns.ResponseWriter(inner) {
+		t.Errorf("unwrapWriter(ScrubWriter) = %v, want the wrapped writer", got)
+	}
+	// A writer that does not implement Unwrap is returned unchanged.
+	if got := unwrapWriter(inner); got != dns.ResponseWriter(inner) {
+		t.Errorf("unwrapWriter(non-wrapper) = %v, want unchanged", got)
+	}
+	// Network() of the wrapped writer becomes reachable after unwrapping.
+	sw2 := NewScrubWriter(new(dns.Msg), &quicResponseWriter{})
+	n, ok := unwrapWriter(sw2).(interface{ Network() string })
+	if !ok || n.Network() != "quic" {
+		t.Errorf("expected Network() == %q after unwrap, got ok=%v network=%q", "quic", ok, n)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/coredns/coredns/plugin/pkg/edns"
+	"github.com/coredns/coredns/plugin/pkg/transport"
 
 	"github.com/miekg/dns"
 )
@@ -123,8 +124,26 @@ func unwrapAddr(a net.Addr) net.Addr {
 	return a
 }
 
-// Proto gets the protocol used as the transport. This will be udp or tcp.
+// unwrapWriter returns the innermost dns.ResponseWriter by following
+// Unwrap() dns.ResponseWriter implementations. Writers that do not implement
+// Unwrap are returned unchanged. dns.ResponseWriter itself has no Network
+// method, so a wrapped writer hides it; unwrapping restores access to the
+// connection's own writer (e.g. a DoQWriter reporting Network() == "quic").
+func unwrapWriter(w dns.ResponseWriter) dns.ResponseWriter {
+	for {
+		u, ok := w.(interface{ Unwrap() dns.ResponseWriter })
+		if !ok || u.Unwrap() == nil {
+			return w
+		}
+		w = u.Unwrap()
+	}
+}
+
+// Proto gets the protocol used as the transport. This will be udp, tcp, or quic.
 func (r *Request) Proto() string {
+	if n, ok := unwrapWriter(r.W).(interface{ Network() string }); ok && n.Network() == transport.QUIC {
+		return transport.QUIC
+	}
 	ra := unwrapAddr(r.W.RemoteAddr())
 	if _, ok := ra.(*net.UDPAddr); ok {
 		return "udp"
@@ -198,11 +217,19 @@ func (r *Request) SizeAndDo(m *dns.Msg) bool {
 		return false
 	}
 
+	// RFC 9250 section 4.6: the EDNS0 UDP payload size parameter is ignored
+	// by DoQ; DoQ implementations always assume a maximum message size of
+	// 65535 bytes.
+	size := o.UDPSize()
+	if r.Proto() == transport.QUIC {
+		size = dns.MaxMsgSize
+	}
+
 	if mo := m.IsEdns0(); mo != nil {
 		mo.Hdr.Name = "."
 		mo.Hdr.Rrtype = dns.TypeOPT
 		mo.SetVersion(0)
-		mo.SetUDPSize(o.UDPSize())
+		mo.SetUDPSize(size)
 		mo.Hdr.Ttl &= 0xff00 // clear flags
 
 		// Assume if the message m has options set, they are OK and represent what an upstream can do.
@@ -213,17 +240,20 @@ func (r *Request) SizeAndDo(m *dns.Msg) bool {
 		return true
 	}
 
-	// Reuse the request's OPT record and tack it to m.
-	o.Hdr.Name = "."
-	o.Hdr.Rrtype = dns.TypeOPT
-	o.SetVersion(0)
-	o.Hdr.Ttl &= 0xff00 // clear flags
+	// Reuse the request's OPT record and tack it to m. Copy it first so the
+	// incoming request is left unchanged.
+	no := dns.Copy(o).(*dns.OPT)
+	no.Hdr.Name = "."
+	no.Hdr.Rrtype = dns.TypeOPT
+	no.SetVersion(0)
+	no.SetUDPSize(size)
+	no.Hdr.Ttl &= 0xff00 // clear flags
 
-	if len(o.Option) > 0 {
-		o.Option = supportedOptions(o.Option)
+	if len(no.Option) > 0 {
+		no.Option = supportedOptions(no.Option)
 	}
 
-	m.Extra = append(m.Extra, o)
+	m.Extra = append(m.Extra, no)
 	return true
 }
 

@@ -5,6 +5,7 @@ import (
 	"net"
 	"testing"
 
+	"github.com/coredns/coredns/plugin/pkg/transport"
 	"github.com/coredns/coredns/plugin/test"
 
 	"github.com/miekg/dns"
@@ -506,5 +507,100 @@ func BenchmarkRequestPort(b *testing.B) {
 	for b.Loop() {
 		st.Clear()
 		_ = st.Port()
+	}
+}
+
+// quicResponseWriter mimics a DoQWriter: it reports Network() == "quic".
+// core/dnsserver cannot be imported here (import cycle), so the behaviour
+// is reproduced with this test double.
+type quicResponseWriter struct {
+	test.ResponseWriter
+}
+
+func (quicResponseWriter) Network() string { return transport.QUIC }
+
+func TestRequestProtoQUIC(t *testing.T) {
+	st := testRequest()
+	st.W = &quicResponseWriter{}
+	if got := st.Proto(); got != transport.QUIC {
+		t.Errorf("Expected Proto() = %q, got %q", transport.QUIC, got)
+	}
+}
+
+func TestRequestProtoQUICThroughWrappedWriter(t *testing.T) {
+	st := testRequest()
+	// Double-wrapped: Proto() must unwrap through every Unwrap() layer.
+	st.W = NewScrubWriter(st.Req, NewScrubWriter(st.Req, &quicResponseWriter{}))
+	if got := st.Proto(); got != transport.QUIC {
+		t.Errorf("Expected Proto() = %q through wrapped writers, got %q", transport.QUIC, got)
+	}
+}
+
+func TestRequestProtoEmptyNetworkFallsBackToAddr(t *testing.T) {
+	// test.ResponseWriter.Network() returns ""; it must not be mistaken for
+	// quic and the address-based checks must still apply.
+	st := testRequest()
+	if got := st.Proto(); got != "udp" {
+		t.Errorf("Expected Proto() = udp, got %q", got)
+	}
+	stTCP := testRequest()
+	stTCP.W = &test.ResponseWriter{TCP: true}
+	if got := stTCP.Proto(); got != "tcp" {
+		t.Errorf("Expected Proto() = tcp, got %q", got)
+	}
+}
+
+func TestRequestSizeQUIC(t *testing.T) {
+	st := testRequest()
+	st.W = &quicResponseWriter{}
+	st.Req.IsEdns0().SetUDPSize(2000)
+	if got := st.Size(); got != dns.MaxMsgSize {
+		t.Errorf("Expected Size() = %d for DoQ with EDNS0 2000, got %d", dns.MaxMsgSize, got)
+	}
+
+	// Without EDNS0 the size must still be the DoQ maximum (RFC 9250 4.6),
+	// not the UDP default of 512.
+	st2 := testRequest()
+	st2.W = &quicResponseWriter{}
+	st2.Req.Extra = nil
+	if got := st2.Size(); got != dns.MaxMsgSize {
+		t.Errorf("Expected Size() = %d for DoQ without EDNS0, got %d", dns.MaxMsgSize, got)
+	}
+}
+
+func TestRequestSizeAndDoQUIC(t *testing.T) {
+	st := testRequest()
+	st.W = &quicResponseWriter{}
+	st.Req.IsEdns0().SetUDPSize(2000)
+
+	// Response without OPT: the request's OPT is copied with size 65535 and
+	// the request itself is left unchanged.
+	resp := new(dns.Msg)
+	if !st.SizeAndDo(resp) {
+		t.Fatal("Expected SizeAndDo to return true")
+	}
+	opt := resp.IsEdns0()
+	if opt == nil {
+		t.Fatal("Expected OPT record in response")
+	}
+	if got := opt.UDPSize(); got != dns.MaxMsgSize {
+		t.Errorf("Expected response OPT UDP size %d, got %d", dns.MaxMsgSize, got)
+	}
+	if got := st.Req.IsEdns0().UDPSize(); got != 2000 {
+		t.Errorf("Expected request OPT to be unchanged (2000), got %d", got)
+	}
+
+	// Response with existing OPT: its size is set to 65535.
+	resp2 := new(dns.Msg)
+	o := new(dns.OPT)
+	o.Hdr.Name = "."
+	o.Hdr.Rrtype = dns.TypeOPT
+	o.SetUDPSize(1232)
+	resp2.Extra = append(resp2.Extra, o)
+	if !st.SizeAndDo(resp2) {
+		t.Fatal("Expected SizeAndDo to return true")
+	}
+	if got := resp2.IsEdns0().UDPSize(); got != dns.MaxMsgSize {
+		t.Errorf("Expected response OPT UDP size %d, got %d", dns.MaxMsgSize, got)
 	}
 }

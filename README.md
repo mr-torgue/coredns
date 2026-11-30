@@ -9,6 +9,14 @@
 [![CII Best Practices](https://bestpractices.coreinfrastructure.org/projects/1250/badge)](https://bestpractices.coreinfrastructure.org/projects/1250)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/coredns/coredns/badge)](https://scorecard.dev/viewer/?uri=github.com/coredns/coredns)
 
+> [!NOTE]
+> By default, we replace the standard `miekg/dns` module with `mr-torgue/dns` which is PQC-enabled.
+> If you don't want this, remove the replace statement (`replace github.com/miekg/dns => github.com/mr-torgue/dns v1.2.1`) in `go.mod` and it should use the default.
+
+> [!NOTE]
+> This fork of coredns adds 0-RTT for DoQ (with replay cache) and fixes a DoQ bug.
+> Furthermore, it made some changes to the dnssec and sign plugins to make sure it is compatible with our dns library based on go-openssl.
+
 CoreDNS is a DNS server/forwarder, written in Go, that chains [plugins](https://coredns.io/plugins).
 Each plugin performs a (DNS) function.
 

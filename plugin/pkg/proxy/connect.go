@@ -146,6 +146,12 @@ func (p *Proxy) lookupDNS(ctx context.Context, state request.Request, opts Optio
 		proto = "udp"
 	default:
 		proto = state.Proto()
+		if proto == transport.QUIC {
+			// A DoQ client query is forwarded to a plain upstream over UDP.
+			// DoQ upstreams are selected by the quic:// scheme and handled
+			// by lookupDoQ, not by this path; dns.Client cannot dial "quic".
+			proto = "udp"
+		}
 	}
 
 	originId := state.Req.Id
