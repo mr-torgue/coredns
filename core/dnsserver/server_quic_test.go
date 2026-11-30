@@ -1482,7 +1482,7 @@ func (bigAnswerPlugin) ServeDNS(_ context.Context, w dns.ResponseWriter, r *dns.
 	m := new(dns.Msg)
 	m.SetReply(r)
 	txt := strings.Repeat("a", 200)
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		m.Answer = append(m.Answer, &dns.TXT{
 			Hdr: dns.RR_Header{Name: r.Question[0].Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 300},
 			Txt: []string{txt},
