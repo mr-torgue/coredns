@@ -36,3 +36,9 @@ func (s *ScrubWriter) ConnectionState() *tls.ConnectionState {
 	}
 	return nil
 }
+
+// Unwrap returns the wrapped dns.ResponseWriter. Method-set promotion through
+// the embedded dns.ResponseWriter interface does not surface methods outside
+// that interface (e.g. Network), so callers that need them (e.g.
+// Request.Proto detecting DoQ) unwrap through this.
+func (s *ScrubWriter) Unwrap() dns.ResponseWriter { return s.ResponseWriter }

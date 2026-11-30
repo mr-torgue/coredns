@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/coredns/coredns/plugin/pkg/transport"
+
 	"github.com/miekg/dns"
 )
 
@@ -58,7 +60,9 @@ func Version(req *dns.Msg) (*dns.Msg, error) {
 
 // Size returns a normalized size based on proto.
 func Size(proto string, size uint16) uint16 {
-	if proto == "tcp" {
+	// RFC 9250 section 4.6: the EDNS0 UDP payload size is ignored by DoQ;
+	// like TCP, the 2-octet message length prefix caps messages at 65535.
+	if proto == "tcp" || proto == transport.QUIC {
 		return dns.MaxMsgSize
 	}
 	if size < dns.MinMsgSize {

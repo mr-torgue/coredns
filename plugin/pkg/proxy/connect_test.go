@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coredns/coredns/plugin/pkg/dnstest"
 	"github.com/coredns/coredns/plugin/pkg/doh"
 	"github.com/coredns/coredns/plugin/pkg/transport"
 	"github.com/coredns/coredns/plugin/test"
@@ -104,5 +105,44 @@ func TestConnectHTTPSReportsTCP(t *testing.T) {
 	}
 	if proto != "tcp" {
 		t.Errorf("HTTPS upstream with a UDP downstream client: expected reported proto %q, got %q", "tcp", proto)
+	}
+}
+
+// quicNetWriter mimics a DoQ downstream client: its writer reports
+// Network() == "quic", so request.Request.Proto() returns "quic".
+type quicNetWriter struct{ test.ResponseWriter }
+
+func (quicNetWriter) Network() string { return transport.QUIC }
+
+// A query received over DoQ and forwarded to a plain (dns://) upstream must
+// still be dialed over UDP: the "quic" proto must not reach dns.Client as the
+// network (dns.Client cannot dial "quic").
+func TestConnectQUICDownstreamDialsUDPUpstream(t *testing.T) {
+	s := dnstest.NewServer(func(w dns.ResponseWriter, r *dns.Msg) {
+		ret := new(dns.Msg)
+		ret.SetReply(r)
+		ret.Answer = append(ret.Answer, test.A("example.org. IN A 127.0.0.1"))
+		w.WriteMsg(ret)
+	})
+	defer s.Close()
+
+	p := NewProxy("TestConnectQUICDownstreamDialsUDPUpstream", s.Addr, transport.DNS)
+	p.Start(5 * time.Second)
+	defer p.Stop()
+
+	m := new(dns.Msg)
+	m.SetQuestion("example.org.", dns.TypeA)
+
+	req := request.Request{W: &quicNetWriter{}, Req: m}
+
+	resp, _, proto, err := p.Connect(context.Background(), req, Options{})
+	if err != nil {
+		t.Fatalf("Connect failed: %v", err)
+	}
+	if resp == nil || len(resp.Answer) != 1 {
+		t.Fatalf("Expected answer from the UDP upstream, got %v", resp)
+	}
+	if proto != "udp" {
+		t.Errorf("Expected reported proto %q, got %q", "udp", proto)
 	}
 }

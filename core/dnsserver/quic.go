@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net"
 
+	"github.com/coredns/coredns/plugin/pkg/transport"
+
 	"github.com/miekg/dns"
 	"github.com/quic-go/quic-go"
 )
@@ -69,7 +71,12 @@ func (w *DoQWriter) TsigTimersOnly(_b bool) {}
 func (w *DoQWriter) Hijack()                {}
 func (w *DoQWriter) LocalAddr() net.Addr    { return w.localAddr }
 func (w *DoQWriter) RemoteAddr() net.Addr   { return w.remoteAddr }
-func (w *DoQWriter) Network() string        { return "" }
+
+// Network reports the transport of the underlying connection. DoQ runs over
+// QUIC, not UDP, so report "quic"; this lets request.Request.Proto detect DoQ
+// even when the writer is wrapped (via Unwrap). dns.ResponseWriter does not
+// declare Network, hence the method lives outside the interface.
+func (w *DoQWriter) Network() string { return transport.QUIC }
 
 // ConnectionState implements the dns.ConnectionStater interface, exposing the
 // TLS state of the underlying QUIC connection (e.g. for plugins that need to

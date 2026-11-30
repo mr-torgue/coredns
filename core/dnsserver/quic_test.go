@@ -3,6 +3,8 @@ package dnsserver
 import (
 	"net"
 	"testing"
+
+	"github.com/coredns/coredns/plugin/pkg/transport"
 )
 
 func TestDoQWriterAddPrefix(t *testing.T) {
@@ -54,5 +56,15 @@ func TestDoQWriter_ConnectionStateNilConn(t *testing.T) {
 
 	if state := writer.ConnectionState(); state != nil {
 		t.Errorf("ConnectionState() = %v, want nil when conn is unset", state)
+	}
+}
+
+func TestDoQWriter_Network(t *testing.T) {
+	writer := &DoQWriter{}
+
+	// DoQ runs over QUIC, not UDP; request.Request.Proto relies on this to
+	// detect DoQ through wrapped writers (via Unwrap).
+	if got := writer.Network(); got != transport.QUIC {
+		t.Errorf("Network() = %q, want %q", got, transport.QUIC)
 	}
 }
