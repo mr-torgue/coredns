@@ -4,10 +4,11 @@ BINARY:=coredns
 SYSTEM:=
 CHECKS:=check
 BUILDOPTS?=-v
-GOTAGS?=grpcnotrace
+#GOTAGS?=grpcnotrace
+GOTAGS?=grpcnotrace FORCE_AES256
 GOPATH?=$(HOME)/go
 MAKEPWD:=$(dir $(realpath $(firstword $(MAKEFILE_LIST))))
-CGO_ENABLED?=0
+CGO_ENABLED?=1
 GOLANG_VERSION ?= $(shell cat .go-version)
 STRIP_FLAGS?=-s -w
 LDFLAGS?=-ldflags="$(STRIP_FLAGS) -X github.com/coredns/coredns/coremain.GitCommit=$(GITCOMMIT)"
