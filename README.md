@@ -17,6 +17,9 @@
 > This fork of coredns adds 0-RTT for DoQ (with replay cache) and fixes a DoQ bug.
 > Furthermore, it made some changes to the dnssec and sign plugins to make sure it is compatible with our dns library based on go-openssl.
 
+> [!NOTE] 
+> AES256 can be enforced with the FORCE_AES256 tag.
+
 CoreDNS is a DNS server/forwarder, written in Go, that chains [plugins](https://coredns.io/plugins).
 Each plugin performs a (DNS) function.
 
