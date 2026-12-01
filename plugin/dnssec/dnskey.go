@@ -134,6 +134,9 @@ func ParseKeyFromAWSSecretsManager(secretID string) (*DNSKEY, error) {
 	case ed25519.PrivateKey:
 		s = key
 		tag = dk.KeyTag()
+	case openssl.PrivateKey:
+		s = key
+		tag = dk.KeyTag()
 	default:
 		return nil, errors.New("unsupported key type")
 	}
