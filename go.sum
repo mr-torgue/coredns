@@ -299,10 +299,10 @@ github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd/go.mod h1:6dJ
 github.com/modern-go/reflect2 v1.0.2/go.mod h1:yWuevngMOJpCy52FWWMvUC8ws7m/LJsjYzDa0/r8luk=
 github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee h1:W5t00kpgFdJifH4BDsTlE89Zl93FEloxaWZfGcifgq8=
 github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee/go.mod h1:yWuevngMOJpCy52FWWMvUC8ws7m/LJsjYzDa0/r8luk=
-github.com/mr-torgue/dns v1.2.1 h1:MpnLo/zCZexb13+PLsWjfJXuo/3O2QyKr9TnK51tuzY=
-github.com/mr-torgue/dns v1.2.1/go.mod h1:9SDlvDm7ToXT0cnAIoBxCr4+j+FM95pgUC/EYEeZkn4=
-github.com/mr-torgue/go-openssl v1.1.0 h1:Zbdl/U3SWJIyJcp8vjkNoe785X63u/3ECyoB+WYD6rw=
-github.com/mr-torgue/go-openssl v1.1.0/go.mod h1:mfrnlWgMmxZff4j3fIC3Ggs0IpbaPTqiZVSzb05QKCc=
+github.com/mr-torgue/dns v1.2.2 h1:IoB64GBXQUaGeXP8NuZxpQ0K9P0SlMiy/YK6q10wJ9Y=
+github.com/mr-torgue/dns v1.2.2/go.mod h1:U/pi5SDKhlTVCDlHTWGeVllGtGzjyVH6G+LDZXK6ZAg=
+github.com/mr-torgue/go-openssl v1.1.1 h1:XymGgRewiNlzvlAM5o9Evug3d0N6epHAHO5Jq5UpaHY=
+github.com/mr-torgue/go-openssl v1.1.1/go.mod h1:mfrnlWgMmxZff4j3fIC3Ggs0IpbaPTqiZVSzb05QKCc=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
 github.com/mwitkow/go-conntrack v0.0.0-20190716064945-2f068394615f h1:KUppIJq7/+SVif2QVs3tOP0zanoHgBEVAwHxUSIzRqU=
