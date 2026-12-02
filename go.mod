@@ -29,7 +29,7 @@ require (
 	github.com/letsencrypt/pebble/v2 v2.10.3
 	github.com/mholt/acmez/v3 v3.1.7
 	github.com/miekg/dns v1.1.73
-	github.com/mr-torgue/go-openssl v1.1.0
+	github.com/mr-torgue/go-openssl v1.1.1
 	github.com/opentracing/opentracing-go v1.2.0
 	github.com/openzipkin-contrib/zipkin-go-opentracing v0.5.0
 	github.com/openzipkin/zipkin-go v0.4.3
@@ -226,4 +226,4 @@ require (
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
 
-replace github.com/miekg/dns => github.com/mr-torgue/dns v1.2.1
+replace github.com/miekg/dns => github.com/mr-torgue/dns v1.2.2
